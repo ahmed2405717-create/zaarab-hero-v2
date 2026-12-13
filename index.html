@@ -224,12 +224,12 @@ textarea.f{min-height:76px;resize:vertical}
   .cta{ display: none; }
   .scrim{ background: linear-gradient(180deg, rgba(10,7,5,.10) 0%, rgba(10,7,5,.42) 34%, rgba(10,7,5,.88) 62%, rgba(10,7,5,.97) 100%); }
   @media (max-width:640px){
-    .film{ height: 56.25vw; }
+    .film{ height: 100vw; }
     #film{ background: transparent; }
     .film video{ object-fit: cover; }
     .scrim{ background: linear-gradient(180deg, rgba(10,7,5,.10) 0%, rgba(10,7,5,.55) 55%, rgba(10,7,5,.95) 100%); }
-    .copy{ top: calc(56.25vw + 22px); bottom: auto; }
-    .float{ top: calc(56.25vw + 175px); bottom: auto; }
+    .copy{ top: calc(100vw + 22px); bottom: auto; }
+    .float{ top: calc(100vw + 175px); bottom: auto; }
   }
 </style>
 </head>
@@ -246,6 +246,17 @@ textarea.f{min-height:76px;resize:vertical}
       <video src="hero1.mp4?v=2" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>
       <video src="hero2.mp4" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>
       <video src="hero3b.mp4" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>
+      <script>
+      (function(){
+        if (window.innerWidth > 640) return;
+        var map = {'hero1.mp4?v=2':'22-hero1-sq.mp4','hero2.mp4':'23-hero2-sq.mp4','hero3b.mp4':'24-hero3-sq.mp4'};
+        var vs = document.querySelectorAll('#film video');
+        for (var i=0;i<vs.length;i++){
+          var s = vs[i].getAttribute('src');
+          if (map[s]) vs[i].setAttribute('src', map[s]);
+        }
+      })();
+      </script>
     </div>
     <div class="scrim"></div>
 
