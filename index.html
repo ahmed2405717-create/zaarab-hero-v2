@@ -53,6 +53,9 @@ h1,h2,h3,.disp{font-family:'Aref Ruqaa','Almarai',serif;font-weight:700;line-hei
   .film video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
     opacity:0;pointer-events:none;background:var(--bg)}
   .film video:first-child{opacity:1}
+  #heroCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .heroload{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0a0705;color:#d9c9a8;font:500 13px/1 system-ui,-apple-system,sans-serif;letter-spacing:.03em;transition:opacity .4s ease}
+  .heroload.done{opacity:0;pointer-events:none}
 
   /* scrim (desktop: bottom + right edge) */
   .scrim{position:absolute;inset:0;pointer-events:none;
@@ -243,20 +246,9 @@ textarea.f{min-height:76px;resize:vertical}
   <section class="track" id="track" aria-label="نابلسية على الأصول">
   <div class="stage" id="stage">
     <div class="film" id="film" aria-hidden="true">
-      <video src="hero1.mp4?v=2" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>
-      <video src="hero2.mp4" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>
-      <video src="hero3b.mp4" muted playsinline webkit-playsinline preload="auto" disablepictureinpicture tabindex="-1"></video>
-      <script>
-      (function(){
-        if (window.innerWidth > 640) return;
-        var map = {'hero1.mp4?v=2':'22-hero1-sq.mp4','hero2.mp4':'23-hero2-sq.mp4','hero3b.mp4':'24-hero3-sq.mp4'};
-        var vs = document.querySelectorAll('#film video');
-        for (var i=0;i<vs.length;i++){
-          var s = vs[i].getAttribute('src');
-          if (map[s]) vs[i].setAttribute('src', map[s]);
-        }
-      })();
-      </script>
+      <canvas id="heroCanvas"></canvas>
+      <div class="heroload" id="heroLoad"><span>بيتحمّل…</span></div>
+    </div>
     </div>
     <div class="scrim"></div>
 
@@ -696,70 +688,111 @@ window.ZAARAB = {
 <script>
 
 (() => {
-  const track = document.getElementById('track');
-  const stage = document.getElementById('stage');
-  const vids  = Array.from(document.querySelectorAll('#film video'));
+  const track  = document.getElementById('track');
+  const stage  = document.getElementById('stage');
+  const cv     = document.getElementById('heroCanvas');
+  const loader = document.getElementById('heroLoad');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const OPEN = window.innerWidth <= 640 ? 0.94 : 0.75;
-  const N = vids.length;          // 3 beats
-  const FADE = 0.05;              // crossfade width, in track progress
-  const EPS = 0.012;              // min time change (s) worth a seek
-  const SEEK_TIMEOUT = 400;       // ms before an unanswered seek is abandoned
+  const PHONE  = window.innerWidth <= 640;
+  const FADE   = 0.05;                 // crossfade width, in track progress
+  const OPEN   = PHONE ? 0.94 : 0.75;  // beat one starts later on phones (whole tray in the square)
+  const COLS   = 4, PER = 16;          // 4x4 frames per sheet
+  const TW     = PHONE ? 540 : 960;    // tile width
+  const TH     = PHONE ? 540 : 540;    // tile height
+
+  const SET = PHONE
+    ? { b1: { n: 64, s: ['9-sq-b1-01.webp','10-sq-b1-02.webp','11-sq-b1-03.webp','12-sq-b1-04.webp'] }, b2: { n: 40, s: ['13-sq-b2-01.webp','14-sq-b2-02.webp','15-sq-b2-03.webp'] }, b3: { n: 11, s: ['16-sq-b3-01.webp'] } }
+    : { b1: { n: 64, s: ['1-hd-b1-01.webp','2-hd-b1-02.webp','3-hd-b1-03.webp','4-hd-b1-04.webp'] }, b2: { n: 40, s: ['5-hd-b2-01.webp','6-hd-b2-02.webp','7-hd-b2-03.webp'] }, b3: { n: 11, s: ['8-hd-b3-01.webp'] } };
+
+  const BEATS = [SET.b1, SET.b2, SET.b3];
+  const N = BEATS.length;
 
   const clamp  = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
   const smooth = x => x * x * (3 - 2 * x);
 
-  const S = vids.map(v => ({ v, ready: false, busy: false, t0: 0, last: -1 }));
+  const ctx = cv.getContext('2d', { alpha: false });
+  let dpr = Math.min(2, window.devicePixelRatio || 1);
+  let ready = false, painted = false, lastKey = '';
 
-  S.forEach(s => {
-    const v = s.v;
-    v.muted = true; v.defaultMuted = true; v.playsInline = true;
-    v.addEventListener('seeked', () => { s.busy = false; });
-    const onMeta = () => {
-      if (s.ready) return;
-      s.ready = true;
-      if (reduce.matches) { v.currentTime = 0.001; return; }
-      // nudge mobile browsers into decoding frames, then park
-      try {
-        const park = (s === S[0] && isFinite(v.duration)) ? v.duration * OPEN : 0.001;
-        const p = v.play();
-        if (p && p.then) p.then(() => { v.pause(); v.currentTime = park; }).catch(() => {});
-        else { v.pause(); v.currentTime = park; }
+  /* ---------- canvas sizing ---------- */
+  function sizeCanvas() {
+    const w = cv.clientWidth || 1, h = cv.clientHeight || 1;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; painted = false; lastKey = ''; }
+  }
 
-      } catch (e) {}
-    };
-    v.addEventListener('loadedmetadata', onMeta);
-    if (v.readyState >= 1) onMeta();
-    v.load();
+  /* ---------- image loading ---------- */
+  const imgs = [];
+  BEATS.forEach((b, bi) => {
+    b.imgs = b.s.map(url => {
+      const im = new Image();
+      im.decoding = 'sync';
+      im.src = url;
+      imgs.push(im);
+      return im;
+    });
   });
 
-  function seek(s, t) {
-    if (!s.ready) return;
-    const v = s.v, now = performance.now();
-    if (s.busy && now - s.t0 < SEEK_TIMEOUT) return;   // decoder still serving previous seek
-    if (Math.abs(t - s.last) < EPS) return;
-    s.busy = true; s.t0 = now; s.last = t;
-    v.currentTime = t;
+  function allLoaded() {
+    return Promise.all(imgs.map(im => {
+      if (im.complete && im.naturalWidth) return Promise.resolve();
+      if (im.decode) return im.decode().catch(() => new Promise(r => { im.onload = r; im.onerror = r; }));
+      return new Promise(r => { im.onload = r; im.onerror = r; });
+    }));
+  }
+
+  /* ---------- drawing ---------- */
+  function drawTile(img, idx, alpha) {
+    const sx = (idx % COLS) * TW, sy = Math.floor(idx / COLS) * TH;
+    const cw = cv.width, ch = cv.height;
+    const sc = Math.max(cw / TW, ch / TH);       // cover
+    const dw = TW * sc, dh = TH * sc;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(img, sx, sy, TW, TH, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  }
+
+  function frameIndex(b, lp) {
+    const k = Math.round(lp * (b.n - 1));
+    return clamp(k, 0, b.n - 1);
+  }
+
+  function beatAlpha(i, p) {
+    if (i === 0) return 1;
+    return smooth(clamp((p - (i / N - FADE / 2)) / FADE));
   }
 
   function render(p) {
+    if (!ready) return;
+    sizeCanvas();
+    const cw = cv.width, ch = cv.height;
+    // which beats are visible right now (skip the fully covered ones)
+    const visible = [];
     for (let i = 0; i < N; i++) {
-      const s = S[i], v = s.v;
-      const dur = v.duration;
-      // each beat owns a third of the track, widened by half a crossfade on each side
+      const a = beatAlpha(i, p);
+      if (a <= 0.001) continue;
       const start = i === 0     ? 0 : i / N - FADE / 2;
       const end   = i === N - 1 ? 1 : (i + 1) / N + FADE / 2;
-      const lp = clamp((p - start) / (end - start));
-      // later videos fade in over earlier ones; the first never fades
-      const op = i === 0 ? 1 : smooth(clamp((p - (i / N - FADE / 2)) / FADE));
-      v.style.opacity = op;
-      if (dur && isFinite(dur)) {
-        const t0 = i === 0 ? dur * OPEN : 0;
-        seek(s, clamp(t0 + lp * (dur - t0), 0.001, Math.max(0.001, dur - 0.04)));
-      }
+      const lp0   = clamp((p - start) / (end - start));
+      const lp    = i === 0 ? OPEN + lp0 * (1 - OPEN) : lp0;
+      visible.push({ i, a, k: frameIndex(BEATS[i], lp) });
     }
-  }
+    const key = visible.map(v => v.i + ':' + v.k + ':' + Math.round(v.a * 20)).join('|') + '@' + cw + 'x' + ch;
+    if (key === lastKey && painted) return;
+    lastKey = key;
 
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0a0705';
+    ctx.fillRect(0, 0, cw, ch);
+    for (const v of visible) {
+      const b = BEATS[v.i];
+      const sheet = b.imgs[Math.floor(v.k / PER)];
+      if (!sheet || !sheet.naturalWidth) continue;
+      drawTile(sheet, v.k % PER, v.a);
+    }
+    ctx.globalAlpha = 1;
+    painted = true;
+  }
 
   function readTarget() {
     const max = track.offsetHeight - stage.offsetHeight;
@@ -767,33 +800,38 @@ window.ZAARAB = {
     return clamp(-track.getBoundingClientRect().top / max);
   }
 
-  /* reduced motion: first frame, no scrubbing */
-  if (reduce.matches) {
-    vids[0].style.opacity = 1;
-    vids.slice(1).forEach(v => v.style.opacity = 0);
-  } else {
-    let cur = readTarget(), target = cur, last = performance.now(), raf = 0, running = false;
-
-    const frame = now => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      target = readTarget();
-      cur += (target - cur) * (1 - Math.exp(-dt * 9));   // eased toward scroll target
-      if (Math.abs(target - cur) < 1e-4) cur = target;
-      render(cur);
-      raf = requestAnimationFrame(frame);
-    };
-    const start = () => { if (!running) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); } };
-    const stop  = () => { running = false; cancelAnimationFrame(raf); };
-
+  /* ---------- loop ---------- */
+  let cur = 0, running = false, raf = 0, last = 0;
+  function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const target = readTarget();
+    cur += (target - cur) * (1 - Math.exp(-dt * 9));
+    if (Math.abs(target - cur) < 1e-4) cur = target;
     render(cur);
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(es => es[0].isIntersecting ? start() : stop(), { rootMargin: '200px 0px' }).observe(track);
-    } else start();
+    raf = requestAnimationFrame(tick);
+  }
+  function start() { if (!running && ready) { running = true; last = performance.now(); raf = requestAnimationFrame(tick); } }
+  function stop()  { running = false; cancelAnimationFrame(raf); }
+
+  window.addEventListener('resize', () => { sizeCanvas(); render(cur); });
+
+  /* ---------- boot ---------- */
+  cur = readTarget();
+  sizeCanvas();
+  if (reduce.matches) {
+    // still show the first frame, no scrubbing
+    allLoaded().then(() => { ready = true; render(0); if (loader) loader.classList.add('done'); });
+  } else {
+    allLoaded().then(() => {
+      ready = true;
+      render(cur);
+      if (loader) loader.classList.add('done');
+      if ('IntersectionObserver' in window) {
+        new IntersectionObserver(es => es[0].isIntersecting ? start() : stop(), { rootMargin: '200px 0px' }).observe(track);
+      } else start();
+    });
     document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
   }
-
-
-  reduce.addEventListener && reduce.addEventListener('change', () => location.reload());
 })();
 
 </script>
