@@ -56,6 +56,11 @@ h1,h2,h3,.disp{font-family:'Aref Ruqaa','Almarai',serif;font-weight:700;line-hei
   #heroCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   .heroload{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0a0705;color:#d9c9a8;font:500 13px/1 system-ui,-apple-system,sans-serif;letter-spacing:.03em;transition:opacity .4s ease}
   .heroload.done{opacity:0;pointer-events:none}
+  .discwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;perspective:1000px;perspective-origin:50% 42%}
+  .glow{position:absolute;width:86%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,rgba(255,138,46,.30) 0%,rgba(255,104,26,.11) 46%,rgba(0,0,0,0) 71%);filter:blur(16px);pointer-events:none}
+  .shadow{position:absolute;width:60%;height:9%;bottom:11%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.7) 0%,rgba(0,0,0,0) 72%);filter:blur(9px);pointer-events:none;z-index:0}
+  .disc{position:relative;z-index:1;width:min(78%,82vh);aspect-ratio:1;border-radius:50%;object-fit:cover;display:block;box-shadow:0 26px 58px rgba(0,0,0,.55),0 0 58px rgba(255,120,40,.16);transform:rotateX(8deg) rotate(0deg) scale(1);transform-origin:50% 50%;will-change:transform;backface-visibility:hidden}
+  .dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:none}
 
   /* scrim (desktop: bottom + right edge) */
   .scrim{position:absolute;inset:0;pointer-events:none;
@@ -246,7 +251,12 @@ textarea.f{min-height:76px;resize:vertical}
   <section class="track" id="track" aria-label="نابلسية على الأصول">
   <div class="stage" id="stage">
     <div class="film" id="film" aria-hidden="true">
-      <canvas id="heroCanvas"></canvas>
+      <div class="discwrap">
+        <div class="glow"></div>
+        <img class="disc" id="discImg" src="4-kunafa-disc.webp" alt="" fetchpriority="high">
+        <div class="shadow"></div>
+      </div>
+      <div class="dim" id="discDim"></div>
       <div class="heroload" id="heroLoad"><span>بيتحمّل…</span></div>
     </div>
     <div class="scrim"></div>
@@ -688,82 +698,66 @@ window.ZAARAB = {
 (() => {
   const track  = document.getElementById('track');
   const stage  = document.getElementById('stage');
-  const cv     = document.getElementById('heroCanvas');
+  const disc   = document.getElementById('discImg');
+  const dim    = document.getElementById('discDim');
   const loader = document.getElementById('heroLoad');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const PHONE  = window.innerWidth <= 640;
-  const SRC    = PHONE ? '1-kunafa-sq.webp' : '2-kunafa-hd.webp';
 
-  const ctx = cv.getContext('2d', { alpha: false });
-  const img = new Image();
-  let ready = false, painted = false, lastKey = '';
+  // keyframes: [progress, rotation deg, scale]
+  const KEY = [[0, 0, 1.00], [1/3, -22, 1.06], [2/3, -55, 1.16], [1, -85, 1.45]];
 
-  function sizeCanvas() {
-    const w = cv.clientWidth || 1, h = cv.clientHeight || 1;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
-    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; painted = false; lastKey = ''; }
+  function at(p) {
+    p = Math.max(0, Math.min(1, p));
+    for (let i = 1; i < KEY.length; i++) {
+      const a = KEY[i-1], b = KEY[i];
+      if (p <= b[0] || i === KEY.length - 1) {
+        const span = (b[0] - a[0]) || 1;
+        const u = Math.max(0, Math.min(1, (p - a[0]) / span));
+        return [a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+      }
+    }
+    return [0, 1];
   }
 
+  let last = '';
   function render(p) {
-    if (!ready) return;
-    sizeCanvas();
-    const cw = cv.width, ch = cv.height;
-    const iw = img.naturalWidth, ih = img.naturalHeight;
-    if (!iw || !ih) return;
-    const key = Math.round(p * 500) + '|' + cw + 'x' + ch;
-    if (key === lastKey && painted) return;
-    lastKey = key;
-
-    const zoom = 1 + 0.10 * p;                       // slow push in
-    const sc = Math.max(cw / iw, ch / ih) * zoom;    // cover
-    const dw = iw * sc, dh = ih * sc;
-    const dx = (cw - dw) / 2;
-    const dy = (ch - dh) / 2 - p * ch * 0.06;        // slow upward drift
-
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#0a0705';
-    ctx.fillRect(0, 0, cw, ch);
-    ctx.drawImage(img, dx, dy, dw, dh);
-    painted = true;
+    const v = at(p);
+    const tf = 'rotateX(8deg) rotate(' + v[0].toFixed(2) + 'deg) scale(' + v[1].toFixed(3) + ')';
+    if (tf !== last) { disc.style.transform = tf; last = tf; }
+    const d = Math.max(0, Math.min(0.30, (p - 1/3) * 0.9));
+    dim.style.opacity = d.toFixed(3);
   }
 
   function readTarget() {
     const max = track.offsetHeight - stage.offsetHeight;
     if (max <= 0) return 0;
-    return Math.min(1, Math.max(0, -track.getBoundingClientRect().top / max));
+    return Math.max(0, Math.min(1, -track.getBoundingClientRect().top / max));
   }
 
-  let cur = 0, running = false, raf = 0, last = 0;
+  let cur = 0, running = false, raf = 0, lastT = 0;
   function tick(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
     const target = readTarget();
     cur += (target - cur) * (1 - Math.exp(-dt * 9));
     if (Math.abs(target - cur) < 1e-4) cur = target;
     render(cur);
     raf = requestAnimationFrame(tick);
   }
-  function start() { if (!running && ready) { running = true; last = performance.now(); raf = requestAnimationFrame(tick); } }
+  function start() { if (!running) { running = true; lastT = performance.now(); raf = requestAnimationFrame(tick); } }
   function stop()  { running = false; cancelAnimationFrame(raf); }
 
-  window.addEventListener('resize', () => { sizeCanvas(); render(cur); });
-
+  window.addEventListener('resize', () => render(cur));
   cur = readTarget();
-  sizeCanvas();
+  render(cur);
 
-  const done = () => {
-    ready = true;
-    render(cur);
-    if (loader) loader.classList.add('done');
-    if (reduce.matches) return;
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver(es => es[0].isIntersecting ? start() : stop(), { rootMargin: '200px 0px' }).observe(track);
-    } else start();
-  };
-  if (img.complete && img.naturalWidth) done();
-  else if (img.decode) img.decode().then(done).catch(done);
-  else { img.onload = done; img.onerror = done; }
-  img.src = SRC;
+  const ready = () => { if (loader) loader.classList.add('done'); if (!reduce.matches) start(); };
+  if (disc.complete && disc.naturalWidth) ready();
+  else if (disc.decode) disc.decode().then(ready).catch(ready);
+  else { disc.onload = ready; disc.onerror = ready; }
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(es => es[0].isIntersecting ? start() : stop(), { rootMargin: '200px 0px' }).observe(track);
+  }
   document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
 })();
 </script>
