@@ -685,7 +685,6 @@ window.ZAARAB = {
 })();
 </script>
 <script>
-
 (() => {
   const track  = document.getElementById('track');
   const stage  = document.getElementById('stage');
@@ -693,113 +692,48 @@ window.ZAARAB = {
   const loader = document.getElementById('heroLoad');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   const PHONE  = window.innerWidth <= 640;
-  const FADE   = 0.05;                 // crossfade width, in track progress
-  const OPEN   = PHONE ? 0.94 : 0.75;  // beat one starts later on phones (whole tray in the square)
-  const COLS   = 4, PER = 16;          // 4x4 frames per sheet
-  const TW     = PHONE ? 540 : 960;    // tile width
-  const TH     = PHONE ? 540 : 540;    // tile height
-
-  const SET = PHONE
-    ? { b1: { n: 64, s: ['9-sq-b1-01.webp','10-sq-b1-02.webp','11-sq-b1-03.webp','12-sq-b1-04.webp'] }, b2: { n: 40, s: ['13-sq-b2-01.webp','14-sq-b2-02.webp','15-sq-b2-03.webp'] }, b3: { n: 11, s: ['16-sq-b3-01.webp'] } }
-    : { b1: { n: 64, s: ['1-hd-b1-01.webp','2-hd-b1-02.webp','3-hd-b1-03.webp','4-hd-b1-04.webp'] }, b2: { n: 40, s: ['5-hd-b2-01.webp','6-hd-b2-02.webp','7-hd-b2-03.webp'] }, b3: { n: 11, s: ['8-hd-b3-01.webp'] } };
-
-  const BEATS = [SET.b1, SET.b2, SET.b3];
-  const N = BEATS.length;
-
-  const clamp  = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
-  const smooth = x => x * x * (3 - 2 * x);
+  const SRC    = PHONE ? '1-kunafa-sq.webp' : '2-kunafa-hd.webp';
 
   const ctx = cv.getContext('2d', { alpha: false });
-  let dpr = Math.min(2, window.devicePixelRatio || 1);
+  const img = new Image();
   let ready = false, painted = false, lastKey = '';
 
-  /* ---------- canvas sizing ---------- */
   function sizeCanvas() {
     const w = cv.clientWidth || 1, h = cv.clientHeight || 1;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
     if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; painted = false; lastKey = ''; }
-  }
-
-  /* ---------- image loading ---------- */
-  const imgs = [];
-  BEATS.forEach((b, bi) => {
-    b.imgs = b.s.map(url => {
-      const im = new Image();
-      im.decoding = 'sync';
-      im.src = url;
-      imgs.push(im);
-      return im;
-    });
-  });
-
-  function allLoaded() {
-    return Promise.all(imgs.map(im => {
-      if (im.complete && im.naturalWidth) return Promise.resolve();
-      if (im.decode) return im.decode().catch(() => new Promise(r => { im.onload = r; im.onerror = r; }));
-      return new Promise(r => { im.onload = r; im.onerror = r; });
-    }));
-  }
-
-  /* ---------- drawing ---------- */
-  function drawTile(img, idx, alpha) {
-    const sx = (idx % COLS) * TW, sy = Math.floor(idx / COLS) * TH;
-    const cw = cv.width, ch = cv.height;
-    const sc = Math.max(cw / TW, ch / TH);       // cover
-    const dw = TW * sc, dh = TH * sc;
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(img, sx, sy, TW, TH, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
-  }
-
-  function frameIndex(b, lp) {
-    const k = Math.round(lp * (b.n - 1));
-    return clamp(k, 0, b.n - 1);
-  }
-
-  function beatAlpha(i, p) {
-    if (i === 0) return 1;
-    return smooth(clamp((p - (i / N - FADE / 2)) / FADE));
   }
 
   function render(p) {
     if (!ready) return;
     sizeCanvas();
     const cw = cv.width, ch = cv.height;
-    // which beats are visible right now (skip the fully covered ones)
-    const visible = [];
-    for (let i = 0; i < N; i++) {
-      const a = beatAlpha(i, p);
-      if (a <= 0.001) continue;
-      const start = i === 0     ? 0 : i / N - FADE / 2;
-      const end   = i === N - 1 ? 1 : (i + 1) / N + FADE / 2;
-      const lp0   = clamp((p - start) / (end - start));
-      const lp    = i === 0 ? OPEN + lp0 * (1 - OPEN) : lp0;
-      visible.push({ i, a, k: frameIndex(BEATS[i], lp) });
-    }
-    const key = visible.map(v => v.i + ':' + v.k + ':' + Math.round(v.a * 20)).join('|') + '@' + cw + 'x' + ch;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    if (!iw || !ih) return;
+    const key = Math.round(p * 500) + '|' + cw + 'x' + ch;
     if (key === lastKey && painted) return;
     lastKey = key;
+
+    const zoom = 1 + 0.10 * p;                       // slow push in
+    const sc = Math.max(cw / iw, ch / ih) * zoom;    // cover
+    const dw = iw * sc, dh = ih * sc;
+    const dx = (cw - dw) / 2;
+    const dy = (ch - dh) / 2 - p * ch * 0.06;        // slow upward drift
 
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#0a0705';
     ctx.fillRect(0, 0, cw, ch);
-    for (const v of visible) {
-      const b = BEATS[v.i];
-      const sheet = b.imgs[Math.floor(v.k / PER)];
-      if (!sheet || !sheet.naturalWidth) continue;
-      drawTile(sheet, v.k % PER, v.a);
-    }
-    ctx.globalAlpha = 1;
+    ctx.drawImage(img, dx, dy, dw, dh);
     painted = true;
   }
 
   function readTarget() {
     const max = track.offsetHeight - stage.offsetHeight;
     if (max <= 0) return 0;
-    return clamp(-track.getBoundingClientRect().top / max);
+    return Math.min(1, Math.max(0, -track.getBoundingClientRect().top / max));
   }
 
-  /* ---------- loop ---------- */
   let cur = 0, running = false, raf = 0, last = 0;
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -814,25 +748,24 @@ window.ZAARAB = {
 
   window.addEventListener('resize', () => { sizeCanvas(); render(cur); });
 
-  /* ---------- boot ---------- */
   cur = readTarget();
   sizeCanvas();
-  if (reduce.matches) {
-    // still show the first frame, no scrubbing
-    allLoaded().then(() => { ready = true; render(0); if (loader) loader.classList.add('done'); });
-  } else {
-    allLoaded().then(() => {
-      ready = true;
-      render(cur);
-      if (loader) loader.classList.add('done');
-      if ('IntersectionObserver' in window) {
-        new IntersectionObserver(es => es[0].isIntersecting ? start() : stop(), { rootMargin: '200px 0px' }).observe(track);
-      } else start();
-    });
-    document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
-  }
-})();
 
+  const done = () => {
+    ready = true;
+    render(cur);
+    if (loader) loader.classList.add('done');
+    if (reduce.matches) return;
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(es => es[0].isIntersecting ? start() : stop(), { rootMargin: '200px 0px' }).observe(track);
+    } else start();
+  };
+  if (img.complete && img.naturalWidth) done();
+  else if (img.decode) img.decode().then(done).catch(done);
+  else { img.onload = done; img.onerror = done; }
+  img.src = SRC;
+  document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
+})();
 </script>
 </body>
 </html>
