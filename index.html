@@ -700,6 +700,7 @@ window.ZAARAB = {
   const stage = document.getElementById('stage');
   const vids  = Array.from(document.querySelectorAll('#film video'));
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const OPEN = window.innerWidth <= 640 ? 0.94 : 0.75;
   const N = vids.length;          // 3 beats
   const FADE = 0.05;              // crossfade width, in track progress
   const EPS = 0.012;              // min time change (s) worth a seek
@@ -720,7 +721,7 @@ window.ZAARAB = {
       if (reduce.matches) { v.currentTime = 0.001; return; }
       // nudge mobile browsers into decoding frames, then park
       try {
-        const park = (s === S[0] && isFinite(v.duration)) ? v.duration * 0.75 : 0.001;
+        const park = (s === S[0] && isFinite(v.duration)) ? v.duration * OPEN : 0.001;
         const p = v.play();
         if (p && p.then) p.then(() => { v.pause(); v.currentTime = park; }).catch(() => {});
         else { v.pause(); v.currentTime = park; }
@@ -753,7 +754,7 @@ window.ZAARAB = {
       const op = i === 0 ? 1 : smooth(clamp((p - (i / N - FADE / 2)) / FADE));
       v.style.opacity = op;
       if (dur && isFinite(dur)) {
-        const t0 = i === 0 ? dur * 0.75 : 0;
+        const t0 = i === 0 ? dur * OPEN : 0;
         seek(s, clamp(t0 + lp * (dur - t0), 0.001, Math.max(0.001, dur - 0.04)));
       }
     }
